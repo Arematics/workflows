@@ -1,0 +1,113 @@
+name: Go Quality
+
+# Replaces go-sonar.yml (SonarCloud dropped 2026-12-16: the private-repo
+# line limit was exceeded and the plan is not worth paying for one person).
+# Everything here runs in the job itself and needs no external service:
+#
+#   lint  golangci-lint, its standard linters plus gosec. Only issues the
+#         change introduces fail the job, so a repo with old findings can
+#         adopt it today and pay the old ones down one pull request at a time.
+#   vuln  govulncheck: known vulnerabilities in code paths the module
+#         actually reaches. Blocking — the quality bar is no security issues.
+
+on:
+  workflow_call:
+    inputs:
+      app_id:
+        description: "GitHub App id used to read private Arematics modules"
+        required: true
+        type: string
+      owner:
+        required: false
+        type: string
+        default: Arematics
+    secrets:
+      app_private_key:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Create GitHub App installation token
+        id: app_token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ inputs.app_id }}
+          private-key: ${{ secrets.app_private_key }}
+          owner: ${{ inputs.owner }}
+
+      - name: Configure Go for private modules
+        env:
+          APP_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          go env -w GOPRIVATE=github.com/Arematics/*
+          go env -w GONOSUMDB=github.com/Arematics/*
+          git config --global url."https://x-access-token:${APP_TOKEN}@github.com/".insteadOf "https://github.com/"
+
+      # A repo that brings its own .golangci.* keeps it. The default below is
+      # the standard set plus gosec, the security linter Sonar's Go rules
+      # covered.
+      - name: Default lint configuration
+        run: |
+          if ls .golangci.* >/dev/null 2>&1; then
+            echo "using the repository's own configuration"
+          else
+            cat > .golangci.yml <<'CFG'
+          version: "2"
+          linters:
+            default: standard
+            enable:
+              - gosec
+          CFG
+          fi
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+          only-new-issues: true
+          args: --timeout=10m
+
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Create GitHub App installation token
+        id: app_token
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
+        with:
+          app-id: ${{ inputs.app_id }}
+          private-key: ${{ secrets.app_private_key }}
+          owner: ${{ inputs.owner }}
+
+      - name: Configure Go for private modules
+        env:
+          APP_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          go env -w GOPRIVATE=github.com/Arematics/*
+          go env -w GONOSUMDB=github.com/Arematics/*
+          git config --global url."https://x-access-token:${APP_TOKEN}@github.com/".insteadOf "https://github.com/"
+
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$(go env GOPATH)/bin/govulncheck" ./...

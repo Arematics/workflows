@@ -1,0 +1,88 @@
+name: Coverage Ratchet
+
+# Total statement coverage may not drop below the repository's recorded
+# baseline. The baseline is a plain number in a committed file, raised by the
+# pull request that raises coverage. Together with tests that run against
+# real services (the quality bar: integration and E2E, not mocks) this is the
+# replacement for Sonar's coverage gate.
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: "Name of the artifact the test job uploaded"
+        required: true
+        type: string
+      file:
+        description: "Path of the report inside that artifact"
+        required: true
+        type: string
+      format:
+        description: "go (a coverprofile) or lcov"
+        required: true
+        type: string
+      baseline_file:
+        required: false
+        type: string
+        default: .coverage-baseline
+      tolerance:
+        description: "Percentage points a run may fall below the baseline (rounding noise)"
+        required: false
+        type: string
+        default: "0.1"
+
+permissions:
+  contents: read
+
+jobs:
+  ratchet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: ./coverage-input
+
+      - name: Compare with the baseline
+        env:
+          REPORT: ./coverage-input/${{ inputs.file }}
+          FORMAT: ${{ inputs.format }}
+          BASELINE_FILE: ${{ inputs.baseline_file }}
+          TOLERANCE: ${{ inputs.tolerance }}
+        run: |
+          [ -f "$REPORT" ] || { echo "::error::coverage report $REPORT not found"; exit 1; }
+          case "$FORMAT" in
+            go)
+              # file:range numStmts count — a block counted twice (several
+              # test binaries) is covered if any run covered it.
+              current=$(awk 'NR>1 && NF==3 { n[$1]=$2; if ($3>0) h[$1]=1 }
+                END { for (k in n) { t+=n[k]; if (k in h) c+=n[k] }
+                      if (t==0) print "0.0"; else printf "%.1f", 100*c/t }' "$REPORT") ;;
+            lcov)
+              current=$(awk -F: '/^LF:/{t+=$2} /^LH:/{c+=$2}
+                END { if (t==0) print "0.0"; else printf "%.1f", 100*c/t }' "$REPORT") ;;
+            *) echo "::error::unknown format $FORMAT"; exit 1 ;;
+          esac
+          if [ -f "$BASELINE_FILE" ]; then
+            baseline=$(tr -d '[:space:]' < "$BASELINE_FILE")
+          else
+            baseline=""
+          fi
+          {
+            echo "### Coverage"
+            echo "current: **${current}%**, baseline: ${baseline:-none} (\`${BASELINE_FILE}\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "current ${current}%, baseline ${baseline:-none}"
+          if [ -z "$baseline" ]; then
+            echo "::warning::no ${BASELINE_FILE}; commit ${current} to start the ratchet"
+            exit 0
+          fi
+          if awk -v c="$current" -v b="$baseline" -v t="$TOLERANCE" 'BEGIN { exit !(c + t < b) }'; then
+            echo "::error::coverage ${current}% is below the baseline ${baseline}%"
+            exit 1
+          fi
+          if awk -v c="$current" -v b="$baseline" 'BEGIN { exit !(c >= b + 1) }'; then
+            echo "::notice::coverage rose to ${current}%; raise ${BASELINE_FILE} in this pull request"
+          fi
