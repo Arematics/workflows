@@ -14,16 +14,17 @@ on:
   workflow_call:
     inputs:
       app_id:
-        description: "GitHub App id used to read private Arematics modules"
-        required: true
+        description: "GitHub App id used to read private Arematics modules (empty: public modules only)"
+        required: false
         type: string
+        default: ""
       owner:
         required: false
         type: string
         default: Arematics
     secrets:
       app_private_key:
-        required: true
+        required: false
 
 permissions:
   contents: read
@@ -42,6 +43,7 @@ jobs:
           cache: false
 
       - name: Create GitHub App installation token
+        if: inputs.app_id != ''
         id: app_token
         uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
         with:
@@ -50,6 +52,7 @@ jobs:
           owner: ${{ inputs.owner }}
 
       - name: Configure Go for private modules
+        if: inputs.app_id != ''
         env:
           APP_TOKEN: ${{ steps.app_token.outputs.token }}
         run: |
@@ -92,6 +95,7 @@ jobs:
           cache: false
 
       - name: Create GitHub App installation token
+        if: inputs.app_id != ''
         id: app_token
         uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
         with:
@@ -100,6 +104,7 @@ jobs:
           owner: ${{ inputs.owner }}
 
       - name: Configure Go for private modules
+        if: inputs.app_id != ''
         env:
           APP_TOKEN: ${{ steps.app_token.outputs.token }}
         run: |
