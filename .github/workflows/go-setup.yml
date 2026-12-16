@@ -27,10 +27,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The repository's go.mod decides (its toolchain line when present):
+      # a fixed version here broke every module that moved past it.
       - name: Set up Go
-        uses: actions/setup-go@7b8cf10d4e4a01d4992d18a89f4d7dc5a3e6d6f4 # v4
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: 1.23.2
+          go-version-file: go.mod
+          cache: false
 
       - name: Create GitHub App installation token
         id: app_token
