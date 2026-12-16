@@ -80,6 +80,12 @@ jobs:
             default: standard
             enable:
               - gosec
+            exclusions:
+              rules:
+                # Fixture tokens and passwords in tests are not credentials.
+                - path: _test\.go
+                  linters: [gosec]
+                  text: G101
           CFG
           fi
 
