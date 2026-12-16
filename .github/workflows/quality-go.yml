@@ -107,7 +107,11 @@ jobs:
           go env -w GONOSUMDB=github.com/Arematics/*
           git config --global url."https://x-access-token:${APP_TOKEN}@github.com/".insteadOf "https://github.com/"
 
+      # The tool itself needs a newer Go than some repositories pin; auto
+      # fetches that toolchain for the build only. The scan then runs with the
+      # repository's own Go, so standard-library findings are the ones its
+      # binaries actually ship with.
       - name: govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           "$(go env GOPATH)/bin/govulncheck" ./...
