@@ -67,6 +67,11 @@ jobs:
           esac
           if [ -f "$BASELINE_FILE" ]; then
             baseline=$(tr -d '[:space:]' < "$BASELINE_FILE")
+            # awk would read anything else as 0 and the ratchet would hold nothing.
+            if ! printf '%s' "$baseline" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
+              echo "::error::${BASELINE_FILE} must hold one number such as 42.5, not '${baseline}'"
+              exit 1
+            fi
           else
             baseline=""
           fi
