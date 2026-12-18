@@ -1,0 +1,138 @@
+name: Publish test report
+
+# Publishes an HTML test report to the calling repository's own private
+# GitHub Pages site. Only people with read access to that repository can open
+# it; anyone else is sent to the GitHub sign-in (checked 18.12.2026: 302 to
+# github.com/pages/auth). This replaces linking the artifact, whose download
+# is a pre-signed storage URL that opens without sign-in for ten minutes.
+#
+# One-time setup per repository (repository admin):
+#   1. a branch `gh-reports` holding an index.html,
+#   2. Pages enabled from that branch, visibility private.
+# The job fails with that hint when the branch is missing.
+#
+# Layout of the site:
+#   runs/<date>_<run>-<attempt>/index.html   every published run, kept keep_days
+#   latest/<ref>/index.html                  newest run per branch or pull request
+#   index.html                               list of both
+# The branch is rewritten as one commit per publish, so it never grows past
+# the reports it currently keeps.
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: Artifact holding the report file
+        type: string
+        default: gherkin-report
+      file:
+        description: Report file inside the artifact
+        type: string
+        default: gherkin-report.html
+      branch:
+        description: Branch the Pages site is built from
+        type: string
+        default: gh-reports
+      keep_days:
+        description: Days a run's report stays on the site
+        type: number
+        default: 30
+    outputs:
+      url:
+        description: Address of this run's report
+        value: ${{ jobs.publish.outputs.url }}
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the report branch of this repository
+      pages: write # read the site address and request a build
+    # Publishes of one repository take turns; none is dropped.
+    concurrency:
+      group: publish-report-${{ github.repository }}
+      cancel-in-progress: false
+    outputs:
+      url: ${{ steps.publish.outputs.url }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: report-in
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch }}
+          path: site
+          fetch-depth: 1
+
+      - name: Publish
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILE: ${{ inputs.file }}
+          BRANCH: ${{ inputs.branch }}
+          KEEP_DAYS: ${{ inputs.keep_days }}
+          PR: ${{ github.event.pull_request.number }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          src="report-in/$FILE"
+          if [ ! -s "$src" ]; then
+            echo "::error::$FILE is missing or empty in the artifact"
+            exit 1
+          fi
+          # Directory names: digits, letters, dot, dash and underscore only,
+          # so they need no escaping in the index page.
+          slug() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-80; }
+          if [ -n "$PR" ]; then ref="pr-$PR"; else ref=$(slug "$REF_NAME"); fi
+          run_dir="runs/$(date -u +%F)_$(slug "$RUN")"
+
+          cd site
+          mkdir -p "$run_dir" "latest/$ref"
+          cp "../$src" "$run_dir/index.html"
+          cp "../$src" "latest/$ref/index.html"
+
+          # Drop runs older than KEEP_DAYS (their names start with the date).
+          cutoff=$(date -u -d "-$KEEP_DAYS days" +%F)
+          for d in runs/*/; do
+            d=${d%/}
+            if [ "$(basename "$d" | cut -c1-10)" \< "$cutoff" ]; then rm -rf "$d"; fi
+          done
+
+          {
+            echo '<!doctype html><html lang="de"><meta charset="utf-8">'
+            echo "<title>Testberichte ${GITHUB_REPOSITORY#*/}</title>"
+            echo '<style>body{font:15px system-ui;margin:2rem;max-width:60rem}li{margin:.2rem 0}</style>'
+            echo "<h1>Testberichte ${GITHUB_REPOSITORY#*/}</h1>"
+            echo '<h2>Neuester Lauf je Branch</h2><ul>'
+            for d in $(ls -1 latest | sort); do echo "<li><a href=\"latest/$d/\">$d</a></li>"; done
+            echo '</ul><h2>Alle Läufe</h2><ul>'
+            for d in $(ls -1 runs | sort -r); do echo "<li><a href=\"runs/$d/\">$d</a></li>"; done
+            echo '</ul></html>'
+          } > index.html
+          touch .nojekyll
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan publish
+          git add -A
+          git commit -q -m "Test report of run $RUN"
+          git push -q -f origin "HEAD:refs/heads/$BRANCH"
+
+          site=$(gh api "repos/$GITHUB_REPOSITORY/pages" -q .html_url 2>/dev/null || true)
+          if [ -z "$site" ]; then
+            echo "::warning::Pages is not enabled for $GITHUB_REPOSITORY; the report is on branch $BRANCH only"
+            exit 0
+          fi
+          # A push with the job token does not reliably start a Pages build.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" >/dev/null
+          url="${site%/}/$run_dir/"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          {
+            echo
+            echo "📄 **[Gherkin-Report dieses Laufs]($url)** · [neuester für $ref](${site%/}/latest/$ref/) · nur für Mitglieder mit Leserecht"
+          } >> "$GITHUB_STEP_SUMMARY"
