@@ -66,6 +66,21 @@ jobs:
           go env -w GONOSUMDB=github.com/Arematics/*
           git config --global url."https://x-access-token:${APP_TOKEN}@github.com/".insteadOf "https://github.com/"
 
+      - name: Download modules
+        if: hashFiles('vendor/modules.txt') == ''
+        shell: bash
+        run: |
+          # The private modules come from github.com directly, one connection
+          # each. Now and then one never opens, and git waits 300 seconds for it
+          # before the run fails. An attempt normally takes seconds, so a hanging
+          # one is ended early and made again; what has arrived is kept.
+          for attempt in 1 2 3 4; do
+            timeout --kill-after=5 90 go mod download && exit 0
+            echo "::warning::go mod download, attempt $attempt of 4, failed or took longer than 90 s"
+            sleep 5
+          done
+          exit 1
+
       # A repo that brings its own .golangci.* keeps it. The default below is
       # the standard set plus gosec, the security linter Sonar's Go rules
       # covered.
@@ -143,6 +158,21 @@ jobs:
           go env -w GOPRIVATE=github.com/Arematics/*
           go env -w GONOSUMDB=github.com/Arematics/*
           git config --global url."https://x-access-token:${APP_TOKEN}@github.com/".insteadOf "https://github.com/"
+
+      - name: Download modules
+        if: hashFiles('vendor/modules.txt') == ''
+        shell: bash
+        run: |
+          # The private modules come from github.com directly, one connection
+          # each. Now and then one never opens, and git waits 300 seconds for it
+          # before the run fails. An attempt normally takes seconds, so a hanging
+          # one is ended early and made again; what has arrived is kept.
+          for attempt in 1 2 3 4; do
+            timeout --kill-after=5 90 go mod download && exit 0
+            echo "::warning::go mod download, attempt $attempt of 4, failed or took longer than 90 s"
+            sleep 5
+          done
+          exit 1
 
       # The tool itself needs a newer Go than some repositories pin; auto
       # fetches that toolchain for the build only. The scan then runs with the
