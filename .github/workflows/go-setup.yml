@@ -72,8 +72,18 @@ jobs:
           go env -w GONOSUMDB=github.com/Arematics/*
 
       - name: Initialize Go module cache
+        shell: bash
         run: |
-          go mod download
+          # The private modules come from github.com directly, one connection
+          # each. Now and then one never opens, and git waits 300 seconds for it
+          # before the run fails. An attempt normally takes seconds, so a hanging
+          # one is ended early and made again; what has arrived is kept.
+          for attempt in 1 2 3 4; do
+            timeout --kill-after=5 90 go mod download && exit 0
+            echo "::warning::go mod download, attempt $attempt of 4, failed or took longer than 90 s"
+            sleep 5
+          done
+          exit 1
 
       - name: Upload complete workspace
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
