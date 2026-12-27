@@ -21,6 +21,12 @@ name: Publish test report
 on:
   workflow_call:
     inputs:
+      runs_on:
+        description: >-
+          Label of the runner, for callers with one of their own. An empty text
+          means GitHub's machine, so a variable that is not set can be handed in.
+        type: string
+        default: ubuntu-latest
       artifact:
         description: Artifact holding the report file
         type: string
@@ -52,7 +58,7 @@ permissions: {}
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs_on || 'ubuntu-latest' }}
     permissions:
       actions: read # the artifact of another run
       contents: write # push the report branch of this repository
