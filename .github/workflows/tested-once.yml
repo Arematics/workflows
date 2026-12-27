@@ -27,6 +27,12 @@ name: Tested once
 on:
   workflow_call:
     inputs:
+      runs_on:
+        description: >-
+          Label of the runner, for callers with one of their own. An empty text
+          means GitHub's machine, so a variable that is not set can be handed in.
+        type: string
+        default: ubuntu-latest
       may_be_skipped:
         description: >-
           Jobs that a pull request may skip, for example because only master
@@ -47,7 +53,7 @@ permissions: {}
 
 jobs:
   look:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs_on || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       actions: read # the runs, their jobs and what they left behind

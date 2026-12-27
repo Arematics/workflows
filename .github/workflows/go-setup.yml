@@ -3,6 +3,12 @@ name: Setup Go Workflow
 on:
   workflow_call:
     inputs:
+      runs_on:
+        description: >-
+          Label of the runner, for callers with one of their own. An empty text
+          means GitHub's machine, so a variable that is not set can be handed in.
+        type: string
+        default: ubuntu-latest
       app_id:
         required: true
         type: string
@@ -15,7 +21,7 @@ on:
 
 jobs:
   setup:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs_on || 'ubuntu-latest' }}
 
     steps:
       # Third-party actions are pinned by commit SHA, with the tag kept as a

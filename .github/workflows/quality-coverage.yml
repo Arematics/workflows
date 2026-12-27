@@ -9,6 +9,12 @@ name: Coverage Ratchet
 on:
   workflow_call:
     inputs:
+      runs_on:
+        description: >-
+          Label of the runner, for callers with one of their own. An empty text
+          means GitHub's machine, so a variable that is not set can be handed in.
+        type: string
+        default: ubuntu-latest
       artifact:
         description: "Name of the artifact the test job uploaded"
         required: true
@@ -36,7 +42,7 @@ permissions:
 
 jobs:
   ratchet:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs_on || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
