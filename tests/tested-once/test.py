@@ -64,6 +64,7 @@ def run(script, answers, **env):
                 "GITHUB_RUN_ATTEMPT": "1",
                 "GITHUB_SHA": MERGE,
                 "BEFORE": BEFORE,
+                "MAY_BE_SKIPPED": "",
                 "WAIT": "0",
                 **env,
             },
@@ -100,6 +101,20 @@ def job(**changed):
     return lambda a: a[JOBS]["jobs"][1].update(changed)
 
 
+def one_more_job(name, conclusion):
+    """GitHub names a skipped job that calls a workflow "report", and "report / publish" if it ran."""
+
+    def change(answers):
+        answers[JOBS]["jobs"].append({"name": name, "status": "completed", "conclusion": conclusion})
+        answers[JOBS]["total_count"] += 1
+
+    return change
+
+
+def both(*changes):
+    return lambda a: [change(a) for change in changes]
+
+
 def gone(path):
     return lambda a: a.pop(path)
 
@@ -125,6 +140,24 @@ EVERYTHING_RUNS = [
     ("the failed jobs were started again", of_run(run_attempt=2), {}, "more than one attempt"),
     ("a job of the run was skipped", job(conclusion="skipped"), {}, "not every job"),
     ("a job of the run failed all the same", job(conclusion="failure"), {}, "not every job"),
+    ("a job of the run has not ended", job(conclusion=None), {}, "not every job"),
+    # What may be skipped is only that, only skipped, and only if master says so.
+    ("a job was skipped that nobody named", one_more_job("report", "skipped"), {}, "not every job"),
+    ("another job was skipped than the named one", one_more_job("coverage", "skipped"), {"MAY_BE_SKIPPED": "report"}, "not every job"),
+    ("another job was skipped beside the named one", both(one_more_job("report", "skipped"), job(conclusion="skipped")), {"MAY_BE_SKIPPED": "report"}, "not every job"),
+    ("the named job failed", one_more_job("report", "failure"), {"MAY_BE_SKIPPED": "report"}, "not every job"),
+    ("the named job was cancelled", one_more_job("report", "cancelled"), {"MAY_BE_SKIPPED": "report"}, "not every job"),
+    ("the named job has not ended", one_more_job("report", None), {"MAY_BE_SKIPPED": "report"}, "not every job"),
+    ("the name is mistyped", one_more_job("report", "skipped"), {"MAY_BE_SKIPPED": "reprot"}, "not every job"),
+    ("the name is only the beginning", one_more_job("report", "skipped"), {"MAY_BE_SKIPPED": "rep"}, "not every job"),
+    ("the name is a pattern", one_more_job("report", "skipped"), {"MAY_BE_SKIPPED": ".*"}, "not every job"),
+    ("the name is written otherwise", one_more_job("report", "skipped"), {"MAY_BE_SKIPPED": "Report"}, "not every job"),
+    (
+        "the pull request itself named the job",
+        both(one_more_job("test-all", "skipped"), lambda a: a[NEW_FILES]["tree"][0].update(sha=OTHER)),
+        {"MAY_BE_SKIPPED": "test-all"},
+        "workflow files",
+    ),
     ("the run has more jobs than were listed", lambda a: a[JOBS].update(total_count=101), {}, "not every job"),
     ("the run has no jobs", lambda a: a[JOBS].update(total_count=0, jobs=[]), {}, "not every job"),
     ("a newer run of the same commit failed", lambda a: another_run(a, conclusion="failure"), {}, "ended with failure"),
@@ -179,7 +212,8 @@ CHECKS = [
     (".run_attempt == 1", "true", "the failed jobs were started again"),
     ("(.jobs | length) > 0 and ", "", "the run has no jobs"),
     (".total_count == (.jobs | length) and ", "", "the run has more jobs than were listed"),
-    ('all(.jobs[]; .conclusion == "success")', "true", "a job of the run was skipped"),
+    ('.conclusion == "skipped" and ', "", "the named job failed"),
+    ("IN(.name; $may[])", "true", "another job was skipped than the named one"),
     (".name == $name and ", "", "the artifact has another name"),
     (".expired == false", "true", "the proof has expired"),
 ]
@@ -205,6 +239,28 @@ class TestedOnce(unittest.TestCase):
     def test_an_older_failed_run_does_no_harm(self):
         answers = answers_with(lambda a: another_run(a, id=69, conclusion="failure"))
         self.assertEqual(run(self.script, answers)[1], {"tested": "true", "run_id": "70"})
+
+    def test_a_job_that_may_be_skipped(self):
+        for name, change, may in (
+            ("it was skipped", one_more_job("report", "skipped"), "report"),
+            ("it ran all the same", one_more_job("report / publish", "success"), "report"),
+            ("there is no such job", lambda a: None, "report"),
+            ("several, one with a comma", both(one_more_job("report", "skipped"), one_more_job("Lint, Format & Test", "skipped")), "Lint, Format & Test\n  report  \n\n"),
+        ):
+            with self.subTest(name):
+                done, out, _ = run(self.script, answers_with(change), MAY_BE_SKIPPED=may)
+                self.assertEqual((done.returncode, out), (0, {"tested": "true", "run_id": "70"}), done.stderr)
+
+    def test_what_was_skipped_is_said(self):
+        answers = answers_with(one_more_job("report", "skipped"))
+        self.assertIn("Skipped there, as this workflow allows: report.", run(self.script, answers, MAY_BE_SKIPPED="report")[2])
+        self.assertNotIn("Skipped there", run(self.script, RECORDED, MAY_BE_SKIPPED="report")[2])
+
+    def test_no_job_may_be_skipped_unless_the_caller_says_so(self):
+        # YAML reads the key "on" as true.
+        given = yaml.safe_load(WORKFLOW.read_text())[True]["workflow_call"]["inputs"]["may_be_skipped"]
+        self.assertEqual((given["type"], given["default"]), ("string", ""))
+        self.assertEqual(steps()["look"]["env"]["MAY_BE_SKIPPED"], "${{ inputs.may_be_skipped }}")
 
     def test_everything_runs(self):
         for name, change, env, why in EVERYTHING_RUNS:

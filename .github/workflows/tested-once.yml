@@ -26,6 +26,15 @@ name: Tested once
 
 on:
   workflow_call:
+    inputs:
+      may_be_skipped:
+        description: >-
+          Jobs that a pull request may skip, for example because only master
+          publishes. One exact name per line, as GitHub shows a skipped job:
+          the name of the job in the calling workflow, without the part after
+          the slash. A test does not belong here.
+        type: string
+        default: ""
     outputs:
       tested:
         description: "'true' if a pull request run has tested exactly this content, else 'false' or empty"
@@ -84,6 +93,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
+          MAY_BE_SKIPPED: ${{ inputs.may_be_skipped }}
           WAIT: 3
         run: |
           everything_runs() {
@@ -140,10 +150,17 @@ jobs:
           [ "$end" = success ] || everything_runs "[Run $id]($url) ended with $end."
           holds '.run_attempt == 1' || everything_runs "[Run $id]($url) needed more than one attempt."
 
-          # A run is green with skipped jobs, too, but then it was not everything.
+          # A run is green with skipped jobs, too, but then it was not everything. What
+          # may be skipped is what the workflow file on master says, and the pull request
+          # had the same one (see above). A name that no job has is no reason to test
+          # again: a job that did run has another name there ("report / publish"), and one
+          # that is mistyped excuses nothing.
           ask "actions/runs/$id/jobs?per_page=100"
-          holds '(.jobs | length) > 0 and .total_count == (.jobs | length) and all(.jobs[]; .conclusion == "success")' ||
+          may='($may | split("\n") | map(gsub("^\\s+|\\s+$"; ""))) as $may | '
+          holds --arg may "$MAY_BE_SKIPPED" "$may"'
+            (.jobs | length) > 0 and .total_count == (.jobs | length) and all(.jobs[]; .conclusion == "success" or (.conclusion == "skipped" and IN(.name; $may[])))' ||
             everything_runs "In [run $id]($url) not every job ran and passed."
+          skipped=$(jq -r '[.jobs[] | select(.conclusion == "skipped") | .name] | join(", ")' <<< "$answer")
 
           # What it had checked out: the head merged into the base of that moment.
           ask "actions/runs/$id/artifacts?name=tested-tree-$tree"
@@ -153,7 +170,8 @@ jobs:
           echo "Tested already: $url"
           {
             echo "### Tested already"
-            echo "[Pull request run $id]($url) ran every test on exactly this content (tree \`$tree\`), and all passed."
+            echo "[Pull request run $id]($url) tested exactly this content (tree \`$tree\`), and every job that ran passed."
+            [ -z "$skipped" ] || echo "Skipped there, as this workflow allows: $skipped."
             echo "The jobs that are skipped here are the ones that passed there. \"Re-run all jobs\" runs them all the same."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "tested=true" >> "$GITHUB_OUTPUT"
