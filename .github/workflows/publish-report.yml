@@ -37,6 +37,12 @@ on:
         description: Days a run's report stays on the site
         type: number
         default: 30
+      run_id:
+        description: >-
+          Take the artifact from this run instead of the current one: the run
+          that tested-once.yml names when master did not test again
+        type: string
+        default: ""
     outputs:
       url:
         description: Address of this run's report
@@ -48,6 +54,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
+      actions: read # the artifact of another run
       contents: write # push the report branch of this repository
       pages: write # read the site address and request a build
     # Publishes of one repository take turns; none is dropped.
@@ -61,6 +68,8 @@ jobs:
         with:
           name: ${{ inputs.artifact }}
           path: report-in
+          run-id: ${{ inputs.run_id || github.run_id }}
+          github-token: ${{ inputs.run_id && github.token }}
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
