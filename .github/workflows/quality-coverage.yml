@@ -11,8 +11,9 @@ on:
     inputs:
       runs_on:
         description: >-
-          Label of the runner, for callers with one of their own. An empty text
-          means GitHub's machine, so a variable that is not set can be handed in.
+          Label of the runner, for callers with one of their own, or a group of
+          runners as JSON: {"group": "name"}. An empty text means GitHub's
+          machine, so a variable that is not set can be handed in.
         type: string
         default: ubuntu-latest
       artifact:
@@ -42,7 +43,7 @@ permissions:
 
 jobs:
   ratchet:
-    runs-on: ${{ inputs.runs_on || 'ubuntu-latest' }}
+    runs-on: ${{ startsWith(inputs.runs_on, '{') && fromJSON(inputs.runs_on) || inputs.runs_on || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

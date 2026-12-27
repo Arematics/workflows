@@ -20,7 +20,7 @@ class RunsOn(unittest.TestCase):
                 given = w[True]["workflow_call"]["inputs"]["runs_on"]  # YAML reads "on" as true
                 self.assertEqual((given["type"], given["default"], given.get("required", False)), ("string", "ubuntu-latest", False))
                 for job in w["jobs"].values():
-                    self.assertEqual(job["runs-on"], "${{ inputs.runs_on || 'ubuntu-latest' }}")
+                    self.assertEqual(job["runs-on"], "${{ startsWith(inputs.runs_on, '{') && fromJSON(inputs.runs_on) || inputs.runs_on || 'ubuntu-latest' }}")
 
     def test_this_public_repository_uses_only_githubs_machines(self):
         for file in FILES.glob("*.yml"):
