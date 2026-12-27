@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Stands in for `gh api <path>`: answers from the file $ANSWERS, a map of path to answer.
+
+A path that is not in the map gets what GitHub gives: an error page and exit 1.
+"""
+import json
+import os
+import sys
+
+with open(os.environ["ANSWERS"], encoding="utf-8") as f:
+    answers = json.load(f)
+assert sys.argv[1] == "api" and len(sys.argv) == 3, sys.argv
+answer = answers.get(sys.argv[2])
+if answer is None:
+    print('{"message": "Not Found", "status": "404"}')
+    sys.exit("gh: Not Found (HTTP 404)")
+print(answer if isinstance(answer, str) else json.dumps(answer))
