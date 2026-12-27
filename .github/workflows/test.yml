@@ -1,0 +1,19 @@
+name: Test
+
+# The workflows here decide what other repositories test. The one that decides
+# by a script of its own has a test of its own.
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tested-once:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 tests/tested-once/test.py

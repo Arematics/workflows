@@ -1,0 +1,65 @@
+{
+  "repos/example/service/git/commits/3333333333333333333333333333333333333333": {
+    "sha": "3333333333333333333333333333333333333333",
+    "tree": {"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    "parents": [
+      {"sha": "1111111111111111111111111111111111111111"},
+      {"sha": "2222222222222222222222222222222222222222"}
+    ],
+    "committer": {"name": "GitHub", "email": "noreply@github.com"},
+    "verification": {"verified": true, "reason": "valid"}
+  },
+  "repos/example/service/git/trees/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tree": [
+      {"path": ".github", "type": "tree", "sha": "cccccccccccccccccccccccccccccccccccccccc"},
+      {"path": "main.go", "type": "blob", "sha": "dddddddddddddddddddddddddddddddddddddddd"}
+    ]
+  },
+  "repos/example/service/git/trees/1111111111111111111111111111111111111111": {
+    "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "tree": [
+      {"path": ".github", "type": "tree", "sha": "cccccccccccccccccccccccccccccccccccccccc"},
+      {"path": "main.go", "type": "blob", "sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
+    ]
+  },
+  "repos/example/service/actions/runs?head_sha=2222222222222222222222222222222222222222&event=pull_request&per_page=100": {
+    "total_count": 2,
+    "workflow_runs": [
+      {
+        "id": 71,
+        "event": "pull_request",
+        "path": ".github/workflows/extension.yml",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "head_sha": "2222222222222222222222222222222222222222",
+        "head_repository": {"full_name": "example/service"}
+      },
+      {
+        "id": 70,
+        "event": "pull_request",
+        "path": ".github/workflows/ci.yml",
+        "status": "completed",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "head_sha": "2222222222222222222222222222222222222222",
+        "head_repository": {"full_name": "example/service"}
+      }
+    ]
+  },
+  "repos/example/service/actions/runs/70/jobs?per_page=100": {
+    "total_count": 3,
+    "jobs": [
+      {"name": "tested-once / look", "status": "completed", "conclusion": "success"},
+      {"name": "test", "status": "completed", "conclusion": "success"},
+      {"name": "secret-scan / gitleaks", "status": "completed", "conclusion": "success"}
+    ]
+  },
+  "repos/example/service/actions/runs/70/artifacts?name=tested-tree-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+    "total_count": 1,
+    "artifacts": [
+      {"name": "tested-tree-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "expired": false}
+    ]
+  }
+}

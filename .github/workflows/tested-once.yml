@@ -1,0 +1,160 @@
+name: Tested once
+
+# A merge does not run the whole suite a second time. A pull request runs every
+# test and leaves behind which content that was: the git tree, not the commit.
+# When the merge gives exactly this tree, the tests of master are left out.
+# Whatever is different, missing or unclear means: everything runs.
+#
+#   jobs:
+#     tested-once:
+#       permissions:
+#         actions: read
+#         contents: read
+#       uses: Arematics/workflows/.github/workflows/tested-once.yml@<sha>
+#
+#     test: # and every other job without "needs" that master need not repeat
+#       needs: tested-once
+#       if: ${{ !cancelled() && needs.tested-once.outputs.tested != 'true' }}
+#
+# This job runs for a pull request as well and is never skipped there: GitHub
+# skips every job behind a skipped one, and a skipped check counts as passed.
+#
+# A secret scan reads the commits, not the content: do not leave it out.
+#
+# The master run after a merge that changed anything in .github is a full one,
+# and so is one that is started again with "Re-run all jobs".
+
+on:
+  workflow_call:
+    outputs:
+      tested:
+        description: "'true' if a pull request run has tested exactly this content, else 'false' or empty"
+        value: ${{ jobs.look.outputs.tested }}
+      run_id:
+        description: The pull request run that tested it
+        value: ${{ jobs.look.outputs.run_id }}
+
+permissions: {}
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # the runs, their jobs and what they left behind
+      contents: read # the tree of a commit
+    outputs:
+      tested: ${{ steps.look.outputs.tested }}
+      run_id: ${{ steps.look.outputs.run_id }}
+    steps:
+      # github.sha of a pull request is its merge into the base, which is what the
+      # jobs of this run check out. Whether they pass is asked after the merge.
+      - name: Which content this pull request tests
+        id: tree
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" | jq -r .tree.sha)
+          [[ $tree =~ ^[0-9a-f]{40}$ ]] || exit 1
+          echo "$tree" > tested-tree
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      # Checks that ask the world outside, such as those for known
+      # vulnerabilities, grow old. After a week they are made again.
+      - name: Leave it behind
+        if: steps.tree.outputs.tree != ''
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: tested-tree
+          retention-days: 7
+          overwrite: true
+
+      - name: Was this content tested already
+        id: look
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          WAIT: 3
+        run: |
+          everything_runs() {
+            echo "Everything runs: $1"
+            printf '### Everything runs\n%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
+            echo "tested=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          # Puts what GitHub says into $answer. Anything but JSON is no answer.
+          ask() {
+            for attempt in 1 2 3; do
+              if answer=$(gh api "repos/$GITHUB_REPOSITORY/$1") && [ -n "$answer" ] && jq -e . <<< "$answer" > /dev/null; then
+                return
+              fi
+              sleep "$WAIT"
+            done
+            everything_runs "GitHub did not answer the question about \`${1%%\?*}\`."
+          }
+          holds() { jq -e "$@" <<< "$answer" > /dev/null; }
+          workflow_files() { jq -r '.tree[] | select(.path == ".github") | .sha' <<< "$answer"; }
+
+          [ "$GITHUB_EVENT_NAME" = push ] || everything_runs "The run was started by $GITHUB_EVENT_NAME, not by a push."
+          [ "$GITHUB_RUN_ATTEMPT" = 1 ] || everything_runs "The run was started again by hand."
+
+          # One pull request, merged by GitHub on top of what was there.
+          ask "git/commits/$GITHUB_SHA"
+          holds --arg before "$BEFORE" '(.parents | length) == 2 and .parents[0].sha == $before' ||
+            everything_runs "The push is not the merge of one pull request."
+          holds '.committer.email == "noreply@github.com" and .verification.verified == true' ||
+            everything_runs "The merge was not made by GitHub."
+          tree=$(jq -r .tree.sha <<< "$answer")
+          head=$(jq -r '.parents[1].sha' <<< "$answer")
+          [[ $tree =~ ^[0-9a-f]{40}$ ]] || everything_runs "The commit has no content."
+
+          # A pull request that changes the workflows was judged by its own version of them.
+          ask "git/trees/$tree"
+          files=$(workflow_files)
+          ask "git/trees/$BEFORE"
+          [ -n "$files" ] && [ "$files" = "$(workflow_files)" ] ||
+            everything_runs "The merge changes the workflow files (.github)."
+
+          # The newest run of this workflow for the head that was merged.
+          path=${GITHUB_WORKFLOW_REF#"$GITHUB_REPOSITORY"/}
+          path=${path%%@*}
+          ask "actions/runs?head_sha=$head&event=pull_request&per_page=100"
+          answer=$(jq --arg path "$path" --arg head "$head" '
+            [.workflow_runs[] | select(.path == $path and .event == "pull_request" and .head_sha == $head)] | max_by(.id)' <<< "$answer")
+          holds .id || everything_runs "There is no pull request run of \`$path\` for the merged commit."
+          id=$(jq -r .id <<< "$answer")
+          url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id
+          holds --arg repo "$GITHUB_REPOSITORY" '.head_repository.full_name == $repo' ||
+            everything_runs "[Run $id]($url) came from a fork."
+          end=$(jq -r '.conclusion // "nothing yet"' <<< "$answer")
+          [ "$end" = success ] || everything_runs "[Run $id]($url) ended with $end."
+          holds '.run_attempt == 1' || everything_runs "[Run $id]($url) needed more than one attempt."
+
+          # A run is green with skipped jobs, too, but then it was not everything.
+          ask "actions/runs/$id/jobs?per_page=100"
+          holds '(.jobs | length) > 0 and .total_count == (.jobs | length) and all(.jobs[]; .conclusion == "success")' ||
+            everything_runs "In [run $id]($url) not every job ran and passed."
+
+          # What it had checked out: the head merged into the base of that moment.
+          ask "actions/runs/$id/artifacts?name=tested-tree-$tree"
+          holds --arg name "tested-tree-$tree" 'any(.artifacts[]; .name == $name and .expired == false)' ||
+            everything_runs "[Run $id]($url) is not known to have tested this content: the base had moved, or it was more than a week ago."
+
+          echo "Tested already: $url"
+          {
+            echo "### Tested already"
+            echo "[Pull request run $id]($url) ran every test on exactly this content (tree \`$tree\`), and all passed."
+            echo "The jobs that are skipped here are the ones that passed there. \"Re-run all jobs\" runs them all the same."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "tested=true" >> "$GITHUB_OUTPUT"
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
